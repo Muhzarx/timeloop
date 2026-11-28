@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ruang 60 Detik</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#07080c;font-family:Georgia,serif;color:#efe6d2}
+canvas{display:block}
+.hud{position:fixed;pointer-events:none}
+#time{top:12px;left:50%;transform:translateX(-50%);font:700 44px "Courier New",monospace;text-shadow:0 0 12px #000}
+#time.hot{color:#ff5a4a}
+#loop{top:18px;left:16px;font-size:15px;opacity:.85}
+#book{top:14px;right:14px;font-size:14px;line-height:1.45;background:#000a;padding:10px 14px;border-left:3px solid #e8a947;max-width:250px}
+#book b{font-size:22px;letter-spacing:6px;color:#e8a947}
+#msg{bottom:56px;left:50%;transform:translateX(-50%);font-size:19px;text-align:center;text-shadow:0 0 8px #000;max-width:80%;font-style:italic}
+#cross{top:50%;left:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff7}
+.ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000d;text-align:center;padding:24px;z-index:5}
+.ov h1{font-size:44px;margin:0 0 12px;font-weight:400}
+.ov p{max-width:460px;line-height:1.55;margin:6px 0}
+.ov button,.ov input{font:20px Georgia,serif;padding:10px 20px;border:0;border-radius:6px;margin-top:14px}
+.ov button{background:#e8a947;color:#1a1208;cursor:pointer}
+.ov input{width:110px;text-align:center;letter-spacing:8px;margin-right:8px}
+#pad,#win{display:none}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .7s;z-index:4}
+</style>
+</head>
+<body>
+<div id="time" class="hud">60</div>
+<div id="loop" class="hud"></div>
+<div id="book" class="hud"></div>
+<div id="msg" class="hud"></div>
+<div id="cross" class="hud"></div>
+<div id="flash"></div>
+
+<div id="start" class="ov">
+  <h1>Ruang 60 Detik</h1>
+  <p>Ruangan ini meledak tepat 60 detik setelah kamu masuk. Lalu waktu mengulang, dan hanya ingatanmu yang tersisa.</p>
+  <p>Temukan kode 3 angka untuk membuka pintu di dinding utara. Perhatikan apa yang terjadi, kapan, dan di mana.</p>
+  <p style="opacity:.7;font-size:15px">WASD jalan &middot; mouse atau panah untuk melihat &middot; E untuk memakai keypad pintu</p>
+  <button id="go">Masuk ruangan</button>
+</div>
+
+<div id="pad" class="ov">
+  <h1>Keypad</h1>
+  <p id="padmsg">Waktu tetap berjalan.</p>
+  <div><input id="code" maxlength="3" inputmode="numeric" autocomplete="off"><button id="ok">Coba</button></div>
+  <button id="cancel" style="background:#444;color:#eee">Batal</button>
+</div>
+
+<div id="win" class="ov">
+  <h1>Pintu terbuka</h1>
+  <p id="wintxt"></p>
+  <button onclick="location.reload()">Main lagi</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x07080c);
+scene.fog=new THREE.Fog(0x07080c,6,17);
+const cam=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,50);
+cam.rotation.order='YXZ';
+const ren=new THREE.WebGLRenderer({antialias:true});
+ren.setSize(innerWidth,innerHeight);
+document.body.prepend(ren.domElement);
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+
+const amb=new THREE.AmbientLight(0x6a7488,.55);scene.add(amb);
+const lamp=new THREE.PointLight(0xffd9a0,1,20);lamp.position.set(0,3.6,0);scene.add(lamp);
+
+function box(w,h,d,c,x,y,z){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:c,roughness:.9}));
+  m.position.set(x,y,z);scene.add(m);return m;
+}
+// ruangan
+box(10,.1,10,0x3a2e28,0,0,0);box(10,.1,10,0x202228,0,4,0);
+box(10,4,.1,0x4a4c58,0,2,5);box(10,4,.1,0x4a4c58,0,2,-5);
+box(.1,4,10,0x4a4c58,-5,2,0);box(.1,4,10,0x4a4c58,5,2,0);
+// pintu + keypad
+box(1.6,2.6,.12,0x5a3a20,0,1.3,-4.9);
+const exitLight=box(1.2,.14,.05,0x551111,0,2.85,-4.92);
+const keypad=box(.3,.4,.1,0x1b1b1b,1.3,1.3,-4.9);
+const keyGlow=box(.18,.1,.02,0xff3322,1.3,1.4,-4.84);
+// meja + ponsel
+box(1.6,.1,1.6,0x6b4a2b,2.5,.9,2);box(.3,.9,.3,0x4a3320,2.5,.45,2);
+const phone=box(.25,.04,.45,0x101010,2.5,.97,2);
+// lukisan di dinding barat
+const paint=box(.06,1.2,1.6,0x2d5a7b,-4.85,2,0);
+// jam di dinding timur
+const clock=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,.06,32),new THREE.MeshStandardMaterial({color:0xeeeeee}));
+clock.rotation.z=Math.PI/2;clock.position.set(4.92,2.5,-2);scene.add(clock);
+// beberapa perabot pengisi
+box(1.2,.5,2.2,0x3b4a3a,-3.4,.25,3.2);box(.5,.5,.5,0x7a5a3a,-3.8,.25,-3.6);
+
+// label angka (canvas)
+function label(w,h,color){
+  const c=document.createElement('canvas');c.width=256;c.height=128;
+  const t=new THREE.CanvasTexture(c);
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:t,transparent:true}));
+  m.userData={c,t,color};m.visible=false;scene.add(m);return m;
+}
+function setLabel(m,txt){
+  const x=m.userData.c.getContext('2d');x.clearRect(0,0,256,128);
+  x.fillStyle=m.userData.color;x.font='bold 100px "Courier New",monospace';
+  x.textAlign='center';x.textBaseline='middle';x.fillText(txt,128,66);
+  m.userData.t.needsUpdate=true;
+}
+const L=[label(1.1,.55,'#ffcc66'),label(.5,.25,'#66ff99'),label(.6,.3,'#ff4d4d')];
+L[0].position.set(-4.93,2,0);L[0].rotation.y=Math.PI/2;
+L[1].position.set(2.5,1.25,2);
+L[2].position.set(4.87,2.5,-2);L[2].rotation.y=-Math.PI/2;
+const SPOT=[new THREE.Vector3(-4.9,2,0),new THREE.Vector3(2.5,1.25,2),new THREE.Vector3(4.9,2.5,-2)];
+
+// state
+const rnd=()=>Math.floor(Math.random()*10);
+const code=[rnd(),rnd(),rnd()];
+const known=[null,null,null],notes=[null,null,null];
+const EV=[
+  {t:10,hint:'detik 10: BRAK! Sesuatu jatuh di dinding barat.'},
+  {t:28,hint:'detik 28: Ponsel di atas meja berdering.'},
+  {t:45,hint:'detik 45: Jam di dinding timur berdentang.'}
+];
+let t=0,loops=1,running=false,frozen=false,padOpen=false,fall=0,ringing=false,lastSec=60;
+let yaw=0,pitch=0;const player=new THREE.Vector3(0,1.6,4.2);
+const keys={};let mouseDown=false;
+
+// audio
+let ac;
+function beep(f=440,d=.15,v=.08,type='square'){
+  if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.value=f;g.gain.value=v;o.connect(g);g.connect(ac.destination);
+  o.start();g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.stop(ac.currentTime+d);
+}
+let msgTimer;
+function say(s,ms=4500){$('msg').textContent=s;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('msg').textContent='',ms)}
+function renderBook(){
+  $('book').innerHTML='Kode pintu<br><b>'+known.map(k=>k===null?'?':k).join(' ')+'</b><br>'+
+    notes.filter(Boolean).map(n=>'&bull; '+n).join('<br>');
+}
+function resetLoop(){
+  t=0;lastSec=60;fall=0;ringing=false;
+  player.set(0,1.6,4.2);yaw=0;pitch=0;
+  paint.position.y=2;paint.rotation.x=0;phone.position.x=2.5;
+  L.forEach(l=>l.visible=false);
+  EV.forEach(e=>e.done=false);
+  $('loop').textContent='Putaran '+loops;
+}
+function trigger(i){
+  const e=EV[i];e.done=true;
+  setLabel(L[i],code[i]);L[i].visible=true;
+  if(!notes[i])notes[i]=e.hint;renderBook();
+  say(e.hint.replace(/^detik \d+: /,''));
+  if(i===0){fall=.001;beep(110,.5,.2,'sawtooth')}
+  if(i===1){ringing=true;beep(880,.2)}
+  if(i===2){beep(220,1,.15,'sine')}
+}
+function boom(){
+  frozen=true;padOpen=false;$('pad').style.display='none';
+  beep(60,.8,.3,'sawtooth');
+  $('flash').style.opacity=1;
+  setTimeout(()=>{loops++;resetLoop();frozen=false;$('flash').style.opacity=0;
+    say('Waktu mengulang. Kamu masih ingat semuanya.')},900);
+}
+function nearDoor(){return Math.hypot(player.x,player.z+4.9)<2.6}
+function openPad(){
+  if(padOpen||frozen||!running)return;
+  padOpen=true;document.exitPointerLock&&document.exitPointerLock();
+  $('pad').style.display='flex';$('padmsg').textContent='Waktu tetap berjalan.';
+  $('code').value='';$('code').focus();
+}
+function closePad(){padOpen=false;$('pad').style.display='none'}
+$('cancel').onclick=closePad;
+$('ok').onclick=()=>{
+  if($('code').value===code.join('')){
+    running=false;closePad();exitLight.material.color.set(0x22ff66);
+    $('wintxt').textContent='Kamu keluar di putaran ke-'+loops+' dengan sisa waktu '+Math.ceil(60-t)+' detik.';
+    $('win').style.display='flex';
+  }else{$('padmsg').textContent='Salah. Cek catatanmu.';beep(150,.3)}
+};
+$('code').addEventListener('keydown',e=>{if(e.key==='Enter')$('ok').click()});
+
+// input
+addEventListener('keydown',e=>{
+  if(padOpen)return;keys[e.code]=true;
+  if(e.code==='KeyE'&&running&&nearDoor())openPad();
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('mousedown',()=>mouseDown=true);
+addEventListener('mouseup',()=>mouseDown=false);
+addEventListener('mousemove',e=>{
+  if(!running||padOpen)return;
+  if(document.pointerLockElement||mouseDown){
+    yaw-=e.movementX*.0025;pitch=Math.max(-1.2,Math.min(1.2,pitch-e.movementY*.0025));
+  }
+});
+ren.domElement.addEventListener('click',()=>{
+  if(running&&!padOpen&&ren.domElement.requestPointerLock)ren.domElement.requestPointerLock();
+});
+$('go').onclick=()=>{
+  $('start').style.display='none';
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  running=true;resetLoop();renderBook();
+  if(ren.domElement.requestPointerLock)ren.domElement.requestPointerLock();
+  say('Perhatikan sekelilingmu.');
+};
+
+// loop utama
+const fwd=new THREE.Vector3(),dir=new THREE.Vector3();
+let prev=performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.05,(now-prev)/1000);prev=now;
+  if(running&&!frozen)update(dt);
+  cam.position.copy(player);cam.rotation.set(pitch,yaw,0);
+  L[1].lookAt(cam.position);
+  ren.render(scene,cam);
+}
+function update(dt){
+  t+=dt;
+  if(!padOpen){
+    if(keys.ArrowLeft)yaw+=1.8*dt;if(keys.ArrowRight)yaw-=1.8*dt;
+    if(keys.ArrowUp)pitch=Math.min(1.2,pitch+1.2*dt);if(keys.ArrowDown)pitch=Math.max(-1.2,pitch-1.2*dt);
+    let dx=0,dz=0;
+    if(keys.KeyW)dz--;if(keys.KeyS)dz++;if(keys.KeyA)dx--;if(keys.KeyD)dx++;
+    const s=Math.sin(yaw),c=Math.cos(yaw),sp=4*dt;
+    const nx=Math.max(-4.4,Math.min(4.4,player.x+(dx*c+dz*s)*sp));
+    const nz=Math.max(-4.4,Math.min(4.4,player.z+(-dx*s+dz*c)*sp));
+    const hit=(x,z)=>Math.abs(x-2.5)<1.1&&Math.abs(z-2)<1.1;
+    if(!hit(nx,player.z))player.x=nx;
+    if(!hit(player.x,nz))player.z=nz;
+  }
+  // kejadian
+  EV.forEach((e,i)=>{if(!e.done&&t>=e.t)trigger(i)});
+  if(fall>0&&fall<1){fall=Math.min(1,fall+dt*1.6);
+    paint.position.y=2-1.35*fall*fall;paint.rotation.x=fall*.35}
+  if(ringing){phone.position.x=2.5+Math.sin(t*70)*.012;
+    if(Math.floor(t*2)!==Math.floor((t-dt)*2)&&t<EV[1].t+8)beep(880,.12)}
+  // melihat angka
+  for(let i=0;i<3;i++){
+    if(known[i]!==null||!EV[i].done||(i===0&&fall<.6))continue;
+    dir.copy(SPOT[i]).sub(player);const d=dir.length();dir.normalize();
+    cam.getWorldDirection(fwd);
+    if(d<4.5&&fwd.dot(dir)>.65){
+      known[i]=code[i];renderBook();say('Kamu melihat angka '+code[i]+'.');beep(660,.12,.1,'sine');
+    }
+  }
+  // ketegangan
+  const k=t/60;
+  amb.color.setRGB(.42+.45*k,.45-.3*k,.53-.38*k);
+  lamp.intensity=1-(Math.random()<.015+.05*k?.75:0);
+  const left=Math.ceil(60-t);
+  $('time').textContent=Math.max(0,left);
+  $('time').classList.toggle('hot',left<=10);
+  if(left!==lastSec){lastSec=left;if(left<=10&&left>0)beep(300+(10-left)*40,.1,.1)}
+  if(nearDoor()&&!padOpen)$('msg').textContent||say('Tekan E untuk memakai keypad.',1500);
+  if(t>=60)boom();
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
